@@ -5,71 +5,75 @@ require("dotenv").config();
 const app = express();
 app.use(express.json());
 
-// =============================
-// CONFIG & ENVIRONMENT VARIABLES
-// =============================
 const ROBLOX_API_KEY = process.env.ROBLOX_API_KEY; 
-const MY_AUTH_KEY = process.env.AUTH_KEY; 
-
-if (!ROBLOX_API_KEY || !MY_AUTH_KEY) {
-	console.error("❌ Missing environment variables (ROBLOX_API_KEY or AUTH_KEY)");
-	process.exit(1);
-}
 
 // =============================
-// SETRANK ENDPOINT (OPEN CLOUD)
+// CUSTOMER DATABASE (WHITELIST)
+// =============================
+const whitelistData = [
+    { 
+        groupname: "SeintSlavxGroup", 
+        groupid: 32363103, 
+        groupsecretkey: "SeintSlavx123", 
+        Suspended: false 
+    },
+    { 
+        groupname: "CustomerTwoGroup", 
+        groupid: 11111111, 
+        groupsecretkey: "CustTwoSecret99", 
+        Suspended: true // This person is blocked!
+    }
+];
+
+// =============================
+// SETRANK ENDPOINT
 // =============================
 app.post("/setrank", async (req, res) => {
-    // 1. Basic Security Header Check
     const providedKey = req.headers["x-auth-key"];
-    if (providedKey !== MY_AUTH_KEY) {
-        return res.status(403).json({ ok: false, error: "Unauthorized: Invalid x-auth-key" });
-    }
-
-    // 2. Extract Data from Roblox
     const { userId, roleId, groupId } = req.body;
 
-    if (!userId || !roleId || !groupId) {
-        return res.status(400).json({ ok: false, error: "Missing userId, roleId, or groupId" });
+    // 1. VALIDATION: Look for the group in your database
+    const customer = whitelistData.find(c => c.groupid === Number(groupId));
+
+    if (!customer) {
+        return res.status(403).json({ ok: false, error: "GROUP_NOT_WHITELISTED" });
+    }
+
+    // 2. SECURITY: Check if their secret key matches
+    if (customer.groupsecretkey !== providedKey) {
+        return res.status(401).json({ ok: false, error: "INVALID_SECRET_KEY" });
+    }
+
+    // 3. SUBSCRIPTION CHECK: Is the customer suspended?
+    if (customer.Suspended) {
+        return res.status(403).json({ ok: false, error: "SUBSCRIPTION_SUSPENDED" });
     }
 
     try {
-        // 3. Send request to Roblox Open Cloud API v2
+        // Translation logic (Rank to ID)
+        const rolesRes = await axios.get(`https://groups.roblox.com/v1/groups/${groupId}/roles`);
+        const targetRole = rolesRes.data.roles.find(r => r.rank === roleId);
+
+        if (!targetRole) return res.status(404).json({ ok: false, error: "RANK_NOT_FOUND" });
+
+        // Execute rank change
         const url = `https://apis.roblox.com/cloud/v2/groups/${groupId}/memberships/${userId}`;
-        
         await axios.patch(url, 
-            {
-                // Open Cloud specifically requires this string format
-                role: `groups/${groupId}/roles/${roleId}`
-            }, 
-            {
-                headers: {
-                    "x-api-key": ROBLOX_API_KEY,
-                    "Content-Type": "application/json"
-                }
-            }
+            { role: `groups/${groupId}/roles/${targetRole.id}` }, 
+            { headers: { "x-api-key": ROBLOX_API_KEY, "Content-Type": "application/json" } }
         );
 
-        console.log(`✅ Successfully ranked User ${userId} to Role ${roleId} in Group ${groupId}`);
-        return res.json({ ok: true, message: "Rank updated successfully!" });
+        return res.json({ ok: true, message: `Ranked to ${targetRole.name}` });
 
     } catch (error) {
-        console.error("❌ Roblox API Error:", error.response?.data || error.message);
-        return res.status(500).json({ ok: false, error: "Failed to update rank", details: error.response?.data });
+        return res.status(500).json({ ok: false, error: "ROBLOX_API_ERROR" });
     }
 });
 
-// =============================
-// ROOT
-// =============================
+// Root endpoint just to check who is whitelisted
 app.get("/", (req, res) => {
-	res.send("Open Cloud Rank API is Online");
+    res.json(whitelistData);
 });
 
-// =============================
-// START SERVER
-// =============================
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
-	console.log(`🚀 API Running on port ${PORT}`);
-});
+app.listen(PORT, () => console.log(`🚀 Multi-Client API Running`));
