@@ -17,6 +17,12 @@ const whitelistData = [
         groupsecretkey: "SeintSlavx123", 
         Suspended: false 
     },
+     { 
+        groupname: "Alpha_Industries", 
+        groupid: 16214065, 
+        groupsecretkey: "Alpha", 
+        Suspended: false 
+    },
     { 
         groupname: "CustomerTwoGroup", 
         groupid: 11111111, 
